@@ -94,7 +94,7 @@ All responses use JSON and include `success`. Protected routes require `Authoriz
 | `POST` | `/api/auth/register` | Public, rate limited | Create account; returns token and safe user |
 | `POST` | `/api/auth/login` | Public, rate limited | Authenticate; returns token and safe user |
 | `GET` | `/api/auth/me` | Protected | Current user profile |
-| `GET` | `/api/tasks` | Protected | Tasks; supports `page`, `limit` (max 100), `search`, `status`, `priority`, `overdue=true`, and `sort=createdAt|dueDate|priority|title` |
+| `GET` | `/api/tasks` | Protected | Tasks; supports `page`, `limit` (max 100), `search`, `status`, `priority`, `overdue=true`, and `sort` values `createdAt`, `dueDate`, `priority`, or `title` |
 | `GET` | `/api/tasks/summary` | Protected | Unfiltered owner-specific dashboard totals |
 | `POST` | `/api/tasks` | Protected | Create task |
 | `PATCH` | `/api/tasks/:id` | Protected | Update task fields or status/priority |
@@ -123,20 +123,19 @@ Screenshots are not included yet. Add real screenshots here after running the ap
 
 ## How I Used Code0
 
-Fill these entries with your actual Code0 sessions before submission. These are placeholders, not claims about completed Code0 activities.
+### Session 1 — Full-stack code quality and security review/hardening
 
-1. **Task given:** `[Describe an actual task you gave Code0.]`  
-   **How Code0 assisted:** `[Describe the actual assistance.]`  
-   **What I independently checked:** `[Describe the checks you performed.]`  
-   **Final outcome:** `[Describe the result.]`
-2. **Task given:** `[Describe another actual task, or remove this entry.]`  
-   **How Code0 assisted:** `[Describe the actual assistance.]`  
-   **What I independently checked:** `[Describe the checks you performed.]`  
-   **Final outcome:** `[Describe the result.]`
-3. **Task given:** `[Describe another actual task, or remove this entry.]`  
-   **How Code0 assisted:** `[Describe the actual assistance.]`  
-   **What I independently checked:** `[Describe the checks you performed.]`  
-   **Final outcome:** `[Describe the result.]`
+- **Task given:** Review TaskFlow across authentication, JWT security, bcrypt limits, owner-based task isolation, middleware and error handling, validation, startup/shutdown, and frontend session persistence; fix confirmed issues.
+- **Changes reported for the session:** Strengthened environment validation and bounded graceful shutdown in `backend/server.js`; enforced the 72 UTF-8 byte bcryptjs password limit; added per-user JWT token-version revocation and a protected logout route; added startup `/auth/me` session verification in `frontend/src/App.jsx`.
+- **Reported verification:** Backend tests 17/17, frontend tests 2/2, frontend lint and production build passed, and `git diff --check` passed with Windows LF-to-CRLF notices.
+- **Checkout note:** The listed token-version, logout, bcrypt byte-limit, and startup profile-verification changes were not found in the current working tree during this README update. The reported session results above are historical session results and do not verify this checkout.
+
+### Session 2 — UI/UX and accessibility review
+
+- **Task given:** Improve dashboard hierarchy, task row readability, responsive navigation, dialog keyboard focus handling, retry/error states, and accessibility without changing core task/API workflows.
+- **Files modified:** `frontend/src/App.jsx`, `frontend/src/App.css`, and `frontend/src/index.css`.
+- **Reported verification:** Frontend tests 2/2, lint, production build, and `git diff --check` passed with Windows LF-to-CRLF notices.
+- **Remaining manual browser checks:** Desktop, tablet, and phone layouts; mobile drawer focus, Escape and backdrop dismissal; dialog focus cycling and restoration; and loading, empty, retry, and form-error states.
 
 ## Manual verification
 
@@ -153,12 +152,3 @@ Fill these entries with your actual Code0 sessions before submission. These are 
 - Automated backend tests use model stubs and do not exercise a live MongoDB server or connection-loss behavior.
 - The browser has not been visually inspected at device sizes in this environment; verify the documented mobile and tablet flows before submission.
 - Account settings are a placeholder action. The current profile is read-only.
-
-## GitHub submission checklist
-
-- [ ] Set real local secrets only in ignored `backend/.env`.
-- [ ] Keep both `.env.example` templates with placeholders.
-- [ ] Run lint/build and manual API flows with your MongoDB configuration.
-- [ ] Replace the Code0 placeholders with genuine activities and add real screenshots.
-- [ ] Review `git status` and staged files for secrets before committing.
-- [ ] Push only after you choose to publish the repository.
