@@ -10,18 +10,47 @@ const api = axios.create({ baseURL: import.meta.env.VITE_API_URL || 'http://loca
 api.interceptors.request.use((config) => { const token = localStorage.getItem('taskflow_token'); if (token) config.headers.Authorization = `Bearer ${token}`; return config })
 api.interceptors.response.use((response) => response, (error) => { if (error.response?.status === 401 && localStorage.getItem('taskflow_token')) { localStorage.removeItem('taskflow_token'); localStorage.removeItem('taskflow_user'); window.dispatchEvent(new Event('taskflow:logout')) } return Promise.reject(error) })
 const statuses = ['Pending', 'In Progress', 'Completed']; const priorities = ['Low', 'Medium', 'High']
-const userFromStorage = () => { try { return JSON.parse(localStorage.getItem('taskflow_user')) } catch { return null } }
-
 function AuthProvider({ children }) {
-  const [user, setUser] = useState(userFromStorage)
-  useEffect(() => { const clear = () => setUser(null); window.addEventListener('taskflow:logout', clear); return () => window.removeEventListener('taskflow:logout', clear) }, [])
+  const [user, setUser] = useState(null)
+  const [sessionReady, setSessionReady] = useState(() => !localStorage.getItem('taskflow_token'))
+  useEffect(() => {
+    let active = true
+    const clear = () => { localStorage.removeItem('taskflow_token'); localStorage.removeItem('taskflow_user'); setUser(null) }
+    const onLogout = () => setUser(null)
+    window.addEventListener('taskflow:logout', onLogout)
+
+    const token = localStorage.getItem('taskflow_token')
+    if (!token) {
+      localStorage.removeItem('taskflow_user')
+    } else {
+      api.get('/auth/me')
+        .then(({ data }) => {
+          if (!active) return
+          setUser(data.user)
+          localStorage.setItem('taskflow_user', JSON.stringify(data.user))
+        })
+        .catch(() => { if (active) clear() })
+        .finally(() => { if (active) setSessionReady(true) })
+    }
+
+    return () => { active = false; window.removeEventListener('taskflow:logout', onLogout) }
+  }, [])
   const signIn = (data) => { localStorage.setItem('taskflow_token', data.token); localStorage.setItem('taskflow_user', JSON.stringify(data.user)); setUser(data.user) }
-  const signOut = () => { localStorage.removeItem('taskflow_token'); localStorage.removeItem('taskflow_user'); setUser(null) }
-  return <AuthContext.Provider value={{ user, signIn, signOut }}>{children}</AuthContext.Provider>
+  const signOut = async () => {
+    const token = localStorage.getItem('taskflow_token')
+    localStorage.removeItem('taskflow_token')
+    localStorage.removeItem('taskflow_user')
+    setUser(null)
+    if (token) {
+      try { await api.post('/auth/logout', null, { headers: { Authorization: `Bearer ${token}` } }) }
+      catch { toast.error('Signed out here, but the session could not be revoked on the server') }
+    }
+  }
+  return <AuthContext.Provider value={{ user, sessionReady, signIn, signOut }}>{children}</AuthContext.Provider>
 }
 import { createContext, useContext } from 'react'
 const AuthContext = createContext(null); const useAuth = () => useContext(AuthContext)
-function Protected({ children }) { return useAuth().user ? children : <Navigate to="/login" replace /> }
+function Protected({ children }) { const { user, sessionReady } = useAuth(); if (!sessionReady) return null; return user ? children : <Navigate to="/login" replace /> }
 
 function AuthPage({ register = false }) {
   const [form, setForm] = useState({ name: '', email: '', password: '' }); const [busy, setBusy] = useState(false); const { signIn } = useAuth(); const navigate = useNavigate()

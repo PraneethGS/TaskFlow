@@ -21,9 +21,13 @@ let lastTaskFilter;
 let lastUpdateFilter;
 let lastDeleteFilter;
 let lastSort;
-const doc = (value) => ({ ...value, toJSON() { const result = { ...this }; delete result.password; delete result.toJSON; return result; } });
+const doc = (value) => ({ ...value, toJSON() { const result = { ...this }; delete result.password; delete result.tokenVersion; delete result.toJSON; return result; } });
 const query = (value) => ({ sort() { return this; }, skip() { return this; }, limit() { return this; }, then(resolve, reject) { return Promise.resolve(value).then(resolve, reject); } });
-const auth = (id) => `Bearer ${jwt.sign({ id }, secret, { expiresIn: "1h" })}`;
+const auth = (id) => {
+  let user = users.get(String(id));
+  if (!user) { user = doc({ _id: String(id), tokenVersion: 0 }); users.set(String(id), user); }
+  return `Bearer ${jwt.sign({ id, tokenVersion: user.tokenVersion || 0 }, secret, { expiresIn: "1h" })}`;
+};
 const call = async (path, { method = "GET", token, body } = {}) => fetch(`${baseUrl}${path}`, { method, headers: { ...(token ? { authorization: token } : {}), ...(body ? { "content-type": "application/json" } : {}) }, body: body ? JSON.stringify(body) : undefined });
 const matchesTask = (task, filter) => task.owner === String(filter.owner)
   && (!filter.status || (typeof filter.status === "object" ? task.status !== filter.status.$ne : task.status === filter.status))
@@ -35,8 +39,9 @@ User.findOne = ({ email }) => { const found = [...users.values()].find((user) =>
 User.findById = async (id) => users.get(String(id)) || null;
 User.create = async (value) => {
   if ([...users.values()].some((user) => user.email === value.email)) { const error = new Error("duplicate"); error.code = 11000; throw error; }
-  const user = doc({ _id: `user-${users.size + 1}`, ...value }); users.set(user._id, user); return user;
+  const user = doc({ _id: `user-${users.size + 1}`, tokenVersion: 0, ...value }); users.set(user._id, user); return user;
 };
+User.updateOne = async (filter, update) => { const user = users.get(String(filter._id)); if (!user) return { matchedCount: 0 }; user.tokenVersion = (user.tokenVersion || 0) + update.$inc.tokenVersion; return { matchedCount: 1 }; };
 Task.find = (filter) => {
   lastTaskFilter = filter;
   const rows = [...tasks.values()].filter((task) => matchesTask(task, filter)); let offset = 0; let take = rows.length;
@@ -57,8 +62,9 @@ describe("authentication API", () => {
     const response = await call("/api/auth/register", { method: "POST", body: { name: "Test User", email: "one@example.com", password: "correct-horse" } });
     const result = await response.json(); const stored = [...users.values()][0];
     assert.equal(response.status, 201); assert.equal(result.success, true); assert.ok(jwt.verify(result.token, secret));
+    assert.equal(jwt.verify(result.token, secret).tokenVersion, 0);
     assert.notEqual(stored.password, "correct-horse"); assert.equal(await bcrypt.compare("correct-horse", stored.password), true);
-    assert.equal("password" in result.user, false);
+    assert.equal("password" in result.user, false); assert.equal("tokenVersion" in result.user, false);
   });
   it("logs in for a valid password and rejects invalid credentials", async () => {
     const stored = doc({ _id: "user-login", name: "Login User", email: "login@example.com", password: await bcrypt.hash("correct-horse", 4) }); users.set(stored._id, stored);
@@ -72,6 +78,22 @@ describe("authentication API", () => {
     const duplicate = await call("/api/auth/register", { method: "POST", body: { name: "Another User", email: "one@example.com", password: "password-123" } });
     const invalid = await call("/api/auth/register", { method: "POST", body: { name: "A", email: "bad", password: "short" } });
     assert.equal(duplicate.status, 409); assert.equal(invalid.status, 400); assert.ok((await invalid.json()).errors.length > 0);
+  });
+  it("rejects passwords that exceed bcrypt's 72-byte input limit", async () => {
+    const overLimit = "a".repeat(71) + "é";
+    assert.equal(Buffer.byteLength(overLimit, "utf8"), 73);
+    const registration = await call("/api/auth/register", { method: "POST", body: { name: "Byte Limit", email: "bytes@example.com", password: overLimit } });
+    const login = await call("/api/auth/login", { method: "POST", body: { email: "bytes@example.com", password: overLimit } });
+    const boundary = await call("/api/auth/register", { method: "POST", body: { name: "Byte Limit", email: "boundary@example.com", password: "a".repeat(72) } });
+    assert.equal(registration.status, 400); assert.equal(login.status, 400); assert.equal(boundary.status, 201);
+  });
+  it("revokes existing JWTs when logging out", async () => {
+    users.set("user-logout", doc({ _id: "user-logout", name: "Logout User", email: "logout@example.com", tokenVersion: 0 }));
+    const token = auth("user-logout");
+    const beforeLogout = await call("/api/auth/me", { token });
+    const logout = await call("/api/auth/logout", { method: "POST", token });
+    const afterLogout = await call("/api/auth/me", { token });
+    assert.equal(beforeLogout.status, 200); assert.equal(logout.status, 200); assert.equal(afterLogout.status, 401);
   });
   it("protects profile and returns only the authenticated user's profile", async () => {
     users.set("user-profile", doc({ _id: "user-profile", name: "Profile User", email: "profile@example.com", password: "secret-hash" }));
@@ -146,6 +168,9 @@ describe("operational responses", () => {
   it("validates required environment values and reports liveness/readiness separately", async () => {
     assert.throws(() => validateEnvironment({}), /Missing environment variable: MONGO_URI/);
     assert.throws(() => validateEnvironment({ MONGO_URI: "mongodb://test", JWT_SECRET: "short", CLIENT_URL: "http://localhost" }), /at least 32 characters/);
+    assert.throws(() => validateEnvironment({ MONGO_URI: "not-a-mongodb-uri", JWT_SECRET: secret, CLIENT_URL: "http://localhost" }), /valid MongoDB connection URI/);
+    assert.throws(() => validateEnvironment({ MONGO_URI: "mongodb://test", JWT_SECRET: secret, CLIENT_URL: "file:///tmp" }), /valid HTTP or HTTPS URL/);
+    assert.throws(() => validateEnvironment({ MONGO_URI: " ", JWT_SECRET: secret, CLIENT_URL: "http://localhost" }), /Missing environment variable: MONGO_URI/);
     assert.doesNotThrow(() => validateEnvironment({ MONGO_URI: "mongodb://test", JWT_SECRET: secret, CLIENT_URL: "http://localhost" }));
     const live = await call("/api/health/live"); const ready = await call("/api/health/ready");
     assert.equal(live.status, 200); assert.equal(ready.status, 503); assert.equal((await ready.json()).database, "disconnected");

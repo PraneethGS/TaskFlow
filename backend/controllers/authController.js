@@ -5,9 +5,9 @@ import jwt from "jsonwebtoken";
 import mongoose from "mongoose";
 
 // Generate JWT token
-const generateToken = (userId) => {
+const generateToken = (user) => {
   return jwt.sign(
-    { id: userId },
+    { id: user._id, tokenVersion: user.tokenVersion || 0 },
     process.env.JWT_SECRET,
     { expiresIn: process.env.JWT_EXPIRES_IN || "7d" }
   );
@@ -43,7 +43,7 @@ export const registerUser = async (req, res) => {
     if (!user) throw new Error("User creation returned no document");
 
     // Generate token
-    const token = generateToken(user._id);
+    const token = generateToken(user);
 
     res.status(201).json({
       success: true,
@@ -98,7 +98,7 @@ export const loginUser = async (req, res) => {
       });
     }
 
-    const token = generateToken(user._id);
+    const token = generateToken(user);
 
     res.status(200).json({
       success: true,
@@ -113,6 +113,24 @@ export const loginUser = async (req, res) => {
       success: false,
       message: "Unable to login",
     });
+  }
+};
+
+export const logoutUser = async (req, res) => {
+  try {
+    const result = await User.updateOne(
+      { _id: req.user.id },
+      { $inc: { tokenVersion: 1 } }
+    );
+
+    if (result.matchedCount === 0) {
+      return res.status(404).json({ success: false, message: "User not found" });
+    }
+
+    res.status(200).json({ success: true, message: "Logout successful" });
+  } catch (error) {
+    console.error("Logout error:", error.message);
+    res.status(500).json({ success: false, message: "Unable to logout" });
   }
 };
 

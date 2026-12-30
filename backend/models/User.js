@@ -26,6 +26,12 @@ const userSchema = new mongoose.Schema(
       minlength: 8,
       select: false,
     },
+
+    tokenVersion: {
+      type: Number,
+      default: 0,
+      min: 0,
+    },
   },
   {
     timestamps: true,
@@ -36,6 +42,7 @@ const userSchema = new mongoose.Schema(
 userSchema.set("toJSON", {
   transform: (document, returnedObject) => {
     delete returnedObject.password;
+    delete returnedObject.tokenVersion;
     delete returnedObject.__v;
     return returnedObject;
   },

@@ -14,9 +14,29 @@ export const app = express();
 
 export function validateEnvironment(env = process.env) {
   for (const variable of ["MONGO_URI", "JWT_SECRET", "CLIENT_URL"]) {
-    if (!env[variable]) throw new Error(`Missing environment variable: ${variable}`);
+    if (!env[variable]?.trim()) throw new Error(`Missing environment variable: ${variable}`);
   }
   if (env.JWT_SECRET.length < 32) throw new Error("JWT_SECRET must be at least 32 characters long");
+
+  let mongoUrl;
+  try {
+    mongoUrl = new URL(env.MONGO_URI);
+  } catch {
+    throw new Error("MONGO_URI must be a valid MongoDB connection URI");
+  }
+  if (!["mongodb:", "mongodb+srv:"].includes(mongoUrl.protocol) || !mongoUrl.hostname) {
+    throw new Error("MONGO_URI must be a valid MongoDB connection URI");
+  }
+
+  let clientUrl;
+  try {
+    clientUrl = new URL(env.CLIENT_URL);
+  } catch {
+    throw new Error("CLIENT_URL must be a valid HTTP or HTTPS URL");
+  }
+  if (!["http:", "https:"].includes(clientUrl.protocol) || !clientUrl.hostname) {
+    throw new Error("CLIENT_URL must be a valid HTTP or HTTPS URL");
+  }
 }
 
 // Middleware
@@ -94,19 +114,35 @@ export const startServer = async () => {
       console.log(`TaskFlow API running on port ${PORT}`);
     });
 
-    // Graceful shutdown
+    let shuttingDown = false;
     const shutdown = async (signal) => {
+      if (shuttingDown) return;
+      shuttingDown = true;
+      process.off("SIGINT", handleSigint);
+      process.off("SIGTERM", handleSigterm);
       console.log(`${signal} received. Shutting down...`);
 
-      server.close(async () => {
+      try {
+        await new Promise((resolve, reject) => {
+          server.close((error) => error ? reject(error) : resolve());
+        });
+      } catch (error) {
+        console.error("HTTP server shutdown failed:", error.message);
+        process.exitCode = 1;
+      }
+
+      try {
         await mongoose.disconnect();
         console.log("MongoDB disconnected");
-        process.exit(0);
-      });
+      } catch (error) {
+        console.error("MongoDB shutdown failed:", error.message);
+        process.exitCode = 1;
+      }
     };
-
-    process.on("SIGINT", () => shutdown("SIGINT"));
-    process.on("SIGTERM", () => shutdown("SIGTERM"));
+    const handleSigint = () => { void shutdown("SIGINT"); };
+    const handleSigterm = () => { void shutdown("SIGTERM"); };
+    process.once("SIGINT", handleSigint);
+    process.once("SIGTERM", handleSigterm);
   } catch (error) {
     console.error("Server startup failed:", error.message);
     process.exit(1);

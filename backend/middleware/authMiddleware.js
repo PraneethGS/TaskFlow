@@ -1,7 +1,9 @@
 
 import jwt from "jsonwebtoken";
+import User from "../models/User.js";
 
-const protect = (req, res, next) => {
+const protect = async (req, res, next) => {
+  let decoded;
   try {
     const authHeader = req.headers.authorization;
 
@@ -17,24 +19,36 @@ const protect = (req, res, next) => {
     const token = authHeader.split(" ")[1];
 
     // Verify token
-    const decoded = jwt.verify(
+    decoded = jwt.verify(
       token,
       process.env.JWT_SECRET,
       { algorithms: ["HS256"] }
     );
     if (typeof decoded.id !== "string" || !decoded.id) throw new Error("Invalid token subject");
-
-    // Attach user ID to request
-    req.user = {
-      id: decoded.id,
-    };
-
-    next();
+    if (decoded.tokenVersion !== undefined
+      && (!Number.isSafeInteger(decoded.tokenVersion) || decoded.tokenVersion < 0)) {
+      throw new Error("Invalid token version");
+    }
   } catch (error) {
     return res.status(401).json({
       success: false,
       message: "Invalid or expired authentication token",
     });
+  }
+
+  try {
+    const user = await User.findById(decoded.id);
+    if (!user || (decoded.tokenVersion ?? 0) !== (user.tokenVersion ?? 0)) {
+      return res.status(401).json({
+        success: false,
+        message: "Invalid or expired authentication token",
+      });
+    }
+
+    req.user = { id: decoded.id };
+    return next();
+  } catch (error) {
+    return next(error);
   }
 };
 

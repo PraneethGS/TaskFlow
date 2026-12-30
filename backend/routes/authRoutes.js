@@ -6,6 +6,7 @@ import {
   registerUser,
   loginUser,
   getProfile,
+  logoutUser,
 } from "../controllers/authController.js";
 
 import protect from "../middleware/authMiddleware.js";
@@ -14,6 +15,9 @@ import { rateLimit } from "express-rate-limit";
 
 const router = express.Router();
 const authLimiter = rateLimit({ windowMs: 15 * 60 * 1000, limit: 10, standardHeaders: "draft-7", legacyHeaders: false, message: { success: false, message: "Too many authentication attempts. Try again later." } });
+const maxBcryptPasswordBytes = () => body("password")
+  .custom((password) => typeof password === "string" && Buffer.byteLength(password, "utf8") <= 72)
+  .withMessage("Password must not exceed 72 bytes");
 
 // Registration
 router.post(
@@ -33,6 +37,7 @@ router.post(
     body("password")
       .isLength({ min: 8 })
       .withMessage("Password must contain at least 8 characters"),
+    maxBcryptPasswordBytes(),
   ],
   validateRequest,
   registerUser
@@ -51,6 +56,7 @@ router.post(
     body("password")
       .notEmpty()
       .withMessage("Password is required"),
+    maxBcryptPasswordBytes(),
   ],
   validateRequest,
   loginUser
@@ -58,5 +64,6 @@ router.post(
 
 // Protected profile
 router.get("/me", protect, getProfile);
+router.post("/logout", protect, logoutUser);
 
 export default router;
