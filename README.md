@@ -9,6 +9,8 @@ Small work items are easy to lose across notes and conversations. TaskFlow keeps
 ## Features
 
 - JWT registration and login with bcrypt password hashing and protected profile access.
+- Passwords are limited to 72 UTF-8 bytes to match bcryptjs input handling.
+- Per-user JWT token-version revocation, protected logout, and frontend startup session verification through `/api/auth/me`.
 - Task create, edit, delete, status changes, priority, description, and due date.
 - Owner-scoped task access, combined search/status/priority/overdue filters, sorting, and pagination.
 - Date-only due date display, overdue labels, and quick status changes.
@@ -94,6 +96,7 @@ All responses use JSON and include `success`. Protected routes require `Authoriz
 | `POST` | `/api/auth/register` | Public, rate limited | Create account; returns token and safe user |
 | `POST` | `/api/auth/login` | Public, rate limited | Authenticate; returns token and safe user |
 | `GET` | `/api/auth/me` | Protected | Current user profile |
+| `POST` | `/api/auth/logout` | Protected | Revoke the current user's JWTs by incrementing their token version |
 | `GET` | `/api/tasks` | Protected | Tasks; supports `page`, `limit` (max 100), `search`, `status`, `priority`, `overdue=true`, and `sort` values `createdAt`, `dueDate`, `priority`, or `title` |
 | `GET` | `/api/tasks/summary` | Protected | Unfiltered owner-specific dashboard totals |
 | `POST` | `/api/tasks` | Protected | Create task |
@@ -126,9 +129,8 @@ Screenshots are not included yet. Add real screenshots here after running the ap
 ### Session 1 — Full-stack code quality and security review/hardening
 
 - **Task given:** Review TaskFlow across authentication, JWT security, bcrypt limits, owner-based task isolation, middleware and error handling, validation, startup/shutdown, and frontend session persistence; fix confirmed issues.
-- **Changes reported for the session:** Strengthened environment validation and bounded graceful shutdown in `backend/server.js`; enforced the 72 UTF-8 byte bcryptjs password limit; added per-user JWT token-version revocation and a protected logout route; added startup `/auth/me` session verification in `frontend/src/App.jsx`.
+- **Changes implemented:** Strengthened environment validation and bounded graceful shutdown in `backend/server.js`; enforced the 72 UTF-8 byte bcryptjs password limit; added per-user JWT token-version revocation and a protected logout route; added startup `/auth/me` session verification in `frontend/src/App.jsx`.
 - **Reported verification:** Backend tests 17/17, frontend tests 2/2, frontend lint and production build passed, and `git diff --check` passed with Windows LF-to-CRLF notices.
-- **Checkout note:** The listed token-version, logout, bcrypt byte-limit, and startup profile-verification changes were not found in the current working tree during this README update. The reported session results above are historical session results and do not verify this checkout.
 
 ### Session 2 — UI/UX and accessibility review
 
