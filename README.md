@@ -118,11 +118,13 @@ Run the backend suite with `cd backend; npm test` and the frontend date utility 
 
 ## Screenshots
 
-Screenshots are not included yet. Add real screenshots here after running the app:
+Application screenshots are stored in `screenshots/`:
 
-- `[ ]` Dashboard
-- `[ ]` Task list and task editor
-- `[ ]` Login and registration
+![TaskFlow dashboard](screenshots/dashboard.png)
+
+![TaskFlow task list](screenshots/task-list.png)
+
+![TaskFlow login](screenshots/login.png)
 
 ## How I Used Code0
 
